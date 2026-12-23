@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>へのへのもへじルーレット</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            background-color: #fdf6e3; /* 和紙風の優しい背景色 */
+            background-image: radial-gradient(#e6d9b8 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* 顔を重ねて表示するキャンバス領域 */
+        .face-stage {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            aspect-ratio: 1 / 1;
+            background-color: #ffffff;
+            border: 4px solid #3d352e;
+            border-radius: 1.5rem;
+            box-shadow: 0 10px 25px rgba(61, 53, 46, 0.15);
+            overflow: hidden;
+        }
+
+        /* 各パーツ画像：大きさも位置もそのまま重ねる */
+        .face-part-img {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            pointer-events: none;
+            transform: translateZ(0);
+            backface-visibility: hidden;
+        }
+        .face-part-img.confirmed {
+            transition: opacity 0.2s ease;
+        }
+
+        /* 決定時のちょっとしたポップアニメーション */
+        @keyframes popIn {
+            0% { transform: scale(1.05); opacity: 0.7; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-in {
+            animation: popIn 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* ルーレットのボタン */
+        .roulette-btn {
+            box-shadow: 0 6px 0 #b91c1c, 0 10px 15px rgba(0, 0, 0, 0.2);
+            transition: all 0.1s ease;
+        }
+        .roulette-btn:active:not(:disabled) {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #b91c1c, 0 4px 6px rgba(0, 0, 0, 0.2);
+        }
+        .roulette-btn:disabled {
+            background-color: #9ca3af;
+            box-shadow: 0 4px 0 #4b5563;
+            cursor: not-allowed;
+        }
+
+        /* 回転中のライト表現 */
+        @keyframes pulse-border {
+            0%, 100% { border-color: #f59e0b; box-shadow: 0 0 15px rgba(245, 158, 11, 0.4); }
+            50% { border-color: #ef4444; box-shadow: 0 0 25px rgba(239, 68, 68, 0.6); }
+        }
+        .spinning-glow {
+            animation: pulse-border 0.5s infinite;
+        }
+
+        /* 完成時の豪華なお祝い演出 */
+        .celebrate-header {
+            animation: bounceInTitle 0.7s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes bounceInTitle {
+            0% { transform: scale(0.3) rotate(-6deg); opacity: 0; }
+            50% { transform: scale(1.15) rotate(3deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        .celebrate-title {
+            text-shadow: 0 4px 0 #b45309, 0 8px 20px rgba(245, 158, 11, 0.6);
+        }
+        .face-stage.completed-glow {
+            border-color: #f59e0b;
+            box-shadow: 0 0 35px rgba(245, 158, 11, 0.8), 0 0 15px rgba(239, 68, 68, 0.45);
+            transform: scale(1.03);
+            transition: all 0.5s ease;
+        }
+        .confetti-piece {
+            position: fixed;
+            top: -15px;
+            width: 10px;
+            height: 16px;
+            border-radius: 3px;
+            z-index: 60;
+            pointer-events: none;
+            animation: confettiFall linear forwards;
+        }
+        @keyframes confettiFall {
+            0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(105vh) rotate(720deg); opacity: 0; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4 text-[#3d352e]">
+
+    <!-- メインコンテナ -->
+    <div class="w-full max-w-md flex flex-col items-center space-y-6">
+        
+        <!-- タイトル -->
+        <header class="text-center">
+            <h1 class="text-3xl sm:text-4xl font-black tracking-wider text-[#2d241e] drop-shadow-sm">
+                へのへのもへじ<br>
+                <span class="text-red-600 text-2xl sm:text-3xl">ルーレット</span>
+            </h1>
+            <p class="text-sm text-[#6b5c4d] mt-2 font-medium">
+                パーツごとにボタンで止めて顔を完成させよう！
+            </p>
+        </header>
+
+        <!-- ステップ進行インジケーター -->
+        <div class="w-full bg-white/80 rounded-2xl p-3 border-2 border-[#e0d3b8] shadow-sm">
+            <div class="flex justify-between items-center text-xs sm:text-sm font-bold mb-2">
+                <span id="current-step-label" class="text-red-600">現在のパーツ: 眉毛(左)</span>
+                <span id="step-counter" class="text-[#6b5c4d]">1 / 7</span>
+            </div>
+            <div class="flex gap-1.5" id="progress-dots">
+                <!-- JSで生成 -->
+            </div>
+        </div>
+
+        <!-- 完成時のヘッダー（顔の上に表示して顔を主役にする） -->
+        <div id="complete-header" class="hidden celebrate-header text-center">
+            <span class="inline-block bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-white text-xs font-black px-4 py-1 rounded-full shadow-md tracking-widest mb-1">
+                ★ 大成功 ★
+            </span>
+            <h2 class="celebrate-title text-5xl sm:text-6xl font-black text-amber-500 tracking-wider">
+                完成！
+            </h2>
+        </div>
+
+        <!-- 顔の表示エリア（ステージ） -->
+        <div id="face-stage" class="face-stage flex items-center justify-center">
+            <!-- 背景の薄いガイド文字 -->
+            <div id="stage-placeholder" class="text-[#e5e7eb] text-lg font-bold select-none">
+                ここに顔が完成します
+            </div>
+            <!-- 確定したパーツが重ねられるレイヤー -->
+            <div id="confirmed-layers" class="absolute inset-0 w-full h-full"></div>
+            <!-- 現在ルーレットで回転中のパーツレイヤー -->
+            <div id="active-layer" class="absolute inset-0 w-full h-full"></div>
+        </div>
+
+        <!-- 完成時に表示する顔の名称 -->
+        <div id="completed-name-box" class="hidden text-center bg-white/90 border-2 border-amber-400 rounded-2xl px-6 py-3 shadow-md">
+            <p class="text-xs font-bold text-[#6b5c4d] mb-0.5">この顔のなまえ</p>
+            <p id="completed-name" class="text-2xl sm:text-3xl font-black text-[#2d241e] tracking-widest"></p>
+        </div>
+
+        <!-- 操作ボタンエリア -->
+        <div class="w-full flex flex-col items-center space-y-3">
+            <!-- メインのルーレットボタン -->
+            <button id="action-btn" class="roulette-btn w-full max-w-xs py-4 px-8 rounded-full bg-red-600 hover:bg-red-500 text-white text-xl font-black tracking-widest select-none">
+                スタート
+            </button>
+
+            <!-- 完成時の「もう一度遊ぶ」ボタン -->
+            <button id="overlay-reset-btn" class="hidden roulette-btn w-full max-w-xs py-4 px-8 rounded-full bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white text-xl font-black tracking-widest select-none shadow-lg">
+                もう一度遊ぶ
+            </button>
+
+            <!-- リセット・最初から遊ぶボタン -->
+            <button id="reset-btn" class="text-sm font-bold text-[#6b5c4d] hover:text-red-600 underline decoration-2 underline-offset-4 transition-colors py-1">
+                最初からやり直す
+            </button>
+        </div>
+
+        <!-- 添付画像をローカルで読み込むための補助パネル -->
+        <details class="w-full bg-white/70 rounded-xl border border-[#d6c8ad] p-3 text-xs text-[#5c4f42]">
+            <summary class="font-bold cursor-pointer select-none flex items-center justify-between">
+                <span>📎 画像が表示されない場合はこちら（画像設定）</span>
+                <span class="text-[#9e8c76]">開く</span>
+            </summary>
+            <div class="mt-3 space-y-2">
+                <p class="leading-relaxed">
+                    同じフォルダに添付した7枚の画像を置くと自動で表示されますが、プレビュー環境などで表示されない場合は、ここから各画像を選択して読み込めます。
+                </p>
+                <div id="file-inputs-container" class="grid grid-cols-1 gap-2 mt-2">
+                    <!-- JSで各パーツのファイル選択UIを生成 -->
+                </div>
+            </div>
+        </details>
+
+    </div>
+
+    <script>
+        /**
+         * へのへのもへじのパーツ定義
+         * 添付画像のファイル名を初期値として設定しています。
+         */
+        const PARTS = [
+            {
+                id: 'eyebrow-left',
+                name: '眉毛(左)',
+                char: 'へ',
+                // 添付1枚目
+                options: [
+                    'mayu1a.png','mayu2a.png','mayu3a.png','mayu4a.png','mayu5a.png','mayu6a.png','mayu7a.png','mayu8a.png','mayu9a.png','mayu10a.png','mayu11a.png','mayu12a.png','mayu13a.png','mayu15a.png','mayu16a.png','mayu18a.png','mayu19a.png','mayu20a.png','mayu21a.png','mayu22a.png','mayu23a.png','mayu24a.png','mayu25a.png','mayu26a.png','mayu27a.png','mayu28a.png','mayu29a.png','mayu30a.png','mayu31a.png','mayu32a.png','mayu33a.png'
+                ]
+            },
+            {
+                id: 'eyebrow-right',
+                name: '眉毛(右)',
+                char: 'へ',
+                // 添付2枚目
+                options: [
+                    'mayu1b.png','mayu2b.png','mayu3b.png','mayu4b.png','mayu5b.png','mayu6b.png','mayu7b.png','mayu8b.png','mayu9b.png','mayu10b.png','mayu11b.png','mayu12b.png','mayu13b.png','mayu14b.png','mayu15b.png','mayu16b.png','mayu17b.png','mayu18b.png','mayu19b.png','mayu20b.png','mayu21b.png','mayu22b.png','mayu23b.png','mayu24b.png','mayu25b.png','mayu26b.png','mayu27b.png','mayu28b.png','mayu29b.png','mayu30b.png','mayu31b.png','mayu32b.png','mayu33b.png','mayu34b.png'
+                ]
+            },
+            {
+                id: 'eye-left',
+                name: '目(左)',
+                char: 'の',
+                // 添付3枚目
+                options: [
+                    'me1a.png','me2a.png','me3a.png','me4a.png','me5a.png','me6a.png','me7a.png','me8a.png','me9a.png','me10a.png','me11a.png','me12a.png','me13a.png','me14a.png','me15a.png','me16a.png','me18a.png','me19a.png','me20a.png','me21a.png','me22a.png','me23a.png','me24a.png','me25a.png'
+                ]
+            },
+            {
+                id: 'eye-right',
+                name: '目(右)',
+                char: 'の',
+                // 添付4枚目
+                options: [
+                    'me1b.png','me2b.png','me3b.png','me4b.png','me5b.png','me6b.png','me7b.png','me8b.png','me9b.png','me10b.png',
+                    'me11b.png','me12b.png','me13b.png','me14b.png','me15b.png','me16b.png','me17b.png','me18b.png','me19b.png','me20b.png','me21b.png','me22b.png','me23b.png','me24b.png','me25b.png'
+                ]
+            },
+            {
+                id: 'nose',
+                name: '鼻',
+                char: 'も',
+                // 添付5枚目
+                options: [
+                    'hana1.png','hana2.png','hana3.png','hana4.png','hana5.png','hana6.png','hana7.png','hana8.png','hana9.png','hana10.png','hana11.png','hana12.png','hana13.png','hana14.png','hana15.png'
+                ]
+            },
+            {
+                id: 'mouth',
+                name: '口',
+                char: 'へ',
+                // 添付6枚目
+                options: [
+                    'kuti1.png','kuti2.png','kuti3.png','kuti4.png','kuti5.png','kuti6.png','kuti7.png','kuti8.png','kuti9.png','kuti10.png','kuti11.png','kuti12.png','kuti13.png','kuti14.png','kuti15.png','kuti16.png','kuti17.png','kuti18.png','kuti19.png','kuti20.png'
+                ]
+            },
+            {
+                id: 'outline',
+                name: '輪郭',
+                char: 'じ',
+                // 添付7枚目
+                options: [
+                    'rinkaku1.png','rinkaku2.png','rinkaku3.png','rinkaku4.png','rinkaku5.png','rinkaku6.png','rinkaku7.png','rinkaku8.png','rinkaku9.png','rinkaku10.png','rinkaku11.png','rinkaku12.png','rinkaku13.png','rinkaku14.png','rinkaku15.png'
+                ]
+            }
+        ];
+
+        // 状態管理
+        let currentStepIndex = 0;
+        // 'idle' | 'spinning' | 'slowing' | 'finished'
+        let gameState = 'idle';
+        let rouletteTimer = null;
+        let stopToken = 0; // 停止・リセット時のタイマー競合防止トークン
+        let currentOptionIndex = 0;
+        let isVisibleFlicker = true; // 1つしか選択肢がない場合でもルーレット感が出るように点滅演出を入れる
+        let selectedChars = []; // 確定したパーツの文字を順番に保存する配列
+        const preloadedSteps = new Set(); // パーツ単位の遅延プリロード管理
+        let activePoolIndex = 0; // 回転用imgプールの現在インデックス
+
+        /**
+         * 画像ファイル名ごとの文字対応表
+         * ここに書かれていない画像は、各パーツのデフォルト文字（char）が使われます。
+         */
+        const CHAR_MAP = {
+            // 眉毛(左)
+            'mayu1a.png': 'へ', 'mayu2a.png': 'へ', 'mayu3a.png': 'へ', 'mayu4a.png': 'へ', 'mayu5a.png': 'へ',
+            'mayu6a.png': 'ん', 'mayu7a.png': 'ん', 'mayu8a.png': 'ん', 'mayu9a.png': 'ん', 'mayu10a.png': 'ん',
+            'mayu11a.png': 'こ', 'mayu12a.png': 'こ', 'mayu13a.png': 'こ', 'mayu14a.png': 'こ',
+            'mayu15a.png': 'ニ', 'mayu16a.png': 'ニ', 'mayu17a.png': 'ニ', 'mayu18a.png': 'ニ',
+            'mayu19a.png': 'ノ', 'mayu20a.png': 'ノ', 'mayu21a.png': 'ノ', 'mayu22a.png': 'ノ', 'mayu23a.png': 'ノ',
+            'mayu24a.png': 'く', 'mayu25a.png': 'く', 'mayu26a.png': 'く', 'mayu27a.png': 'く', 'mayu28a.png': 'く',
+            'mayu29a.png': 'ユ', 'mayu30a.png': 'ユ', 'mayu31a.png': 'ユ', 'mayu32a.png': 'ユ', 'mayu33a.png': 'ユ',
+
+            // 眉毛(右)
+            'mayu1b.png': 'へ', 'mayu2b.png': 'へ', 'mayu3b.png': 'へ', 'mayu4b.png': 'へ', 'mayu5b.png': 'へ',
+            'mayu6b.png': 'ん', 'mayu7b.png': 'ん', 'mayu8b.png': 'ん', 'mayu9b.png': 'ん', 'mayu10b.png': 'ん',
+            'mayu11b.png': 'こ', 'mayu12b.png': 'こ', 'mayu13b.png': 'こ', 'mayu14b.png': 'こ', 'mayu15b.png': 'こ',
+            'mayu16b.png': 'ニ', 'mayu17b.png': 'ニ', 'mayu18b.png': 'ニ', 'mayu19b.png': 'ニ',
+            'mayu20b.png': 'ノ', 'mayu21b.png': 'ノ', 'mayu22b.png': 'ノ', 'mayu23b.png': 'ノ', 'mayu24b.png': 'ノ',
+            'mayu25b.png': 'く', 'mayu26b.png': 'く', 'mayu27b.png': 'く', 'mayu28b.png': 'く', 'mayu29b.png': 'く',
+            'mayu30b.png': 'ユ', 'mayu31b.png': 'ユ', 'mayu32b.png': 'ユ', 'mayu33b.png': 'ユ', 'mayu34b.png': 'ユ',
+
+            // 目(左)
+            'me1a.png': 'の', 'me2a.png': 'の', 'me3a.png': 'の', 'me4a.png': 'の', 'me5a.png': 'の',
+            'me6a.png': 'す', 'me7a.png': 'す', 'me8a.png': 'す', 'me9a.png': 'す',
+            'me10a.png': 'マ', 'me11a.png': 'マ', 'me12a.png': 'マ', 'me13a.png': 'マ', 'me14a.png': 'マ',
+            'me15a.png': 'キ', 'me16a.png': 'キ', 'me17a.png': 'キ', 'me18a.png': 'キ', 'me19a.png': 'キ', 'me20a.png': 'キ',
+            'me21a.png': 'タ', 'me22a.png': 'タ', 'me23a.png': 'タ', 'me24a.png': 'タ', 'me25a.png': 'タ',
+
+            // 目(右)
+            'me1b.png': 'の', 'me2b.png': 'の', 'me3b.png': 'の', 'me4b.png': 'の', 'me5b.png': 'の',
+            'me6b.png': 'す', 'me7b.png': 'す', 'me8b.png': 'す', 'me9b.png': 'す', 'me10b.png': 'す',
+            'me11b.png': 'マ', 'me12b.png': 'マ', 'me13b.png': 'マ', 'me14b.png': 'マ', 'me15b.png': 'マ',
+            'me16b.png': 'キ', 'me17b.png': 'キ', 'me18b.png': 'キ', 'me19b.png': 'キ', 'me20b.png': 'キ',
+            'me21b.png': 'タ', 'me22b.png': 'タ', 'me23b.png': 'タ', 'me24b.png': 'タ', 'me25b.png': 'タ',
+
+            // 鼻
+            'hana1.png': 'も', 'hana2.png': 'も', 'hana3.png': 'も', 'hana4.png': 'も', 'hana5.png': 'も',
+            'hana6.png': 'い', 'hana7.png': 'い', 'hana8.png': 'い', 'hana9.png': 'い', 'hana10.png': 'い',
+            'hana11.png': 'レ', 'hana12.png': 'レ', 'hana13.png': 'レ', 'hana14.png': 'レ', 'hana15.png': 'レ',
+
+            // 口
+            'kuti1.png': 'へ', 'kuti2.png': 'へ', 'kuti3.png': 'へ', 'kuti4.png': 'へ', 'kuti5.png': 'へ',
+            'kuti6.png': 'つ', 'kuti7.png': 'つ', 'kuti8.png': 'つ', 'kuti9.png': 'つ', 'kuti10.png': 'つ',
+            'kuti11.png': 'ヲ', 'kuti12.png': 'ヲ', 'kuti13.png': 'ヲ', 'kuti14.png': 'ヲ', 'kuti15.png': 'ヲ',
+            'kuti16.png': 'ろ', 'kuti17.png': 'ろ', 'kuti18.png': 'ろ', 'kuti19.png': 'ろ', 'kuti20.png': 'ろ',
+
+            // 輪郭
+            'rinkaku1.png': 'じ', 'rinkaku2.png': 'じ', 'rinkaku3.png': 'じ', 'rinkaku4.png': 'じ', 'rinkaku5.png': 'じ',
+            'rinkaku6.png': 'フ', 'rinkaku7.png': 'フ', 'rinkaku8.png': 'フ', 'rinkaku9.png': 'フ', 'rinkaku10.png': 'フ',
+            'rinkaku11.png': 'ロ', 'rinkaku12.png': 'ロ', 'rinkaku13.png': 'ロ', 'rinkaku14.png': 'ロ', 'rinkaku15.png': 'ロ'
+        };
+
+        /**
+         * 指定ステップの画像を遅延プリロードする
+         */
+        function preloadStepImages(stepIdx) {
+            if (stepIdx < 0 || stepIdx >= PARTS.length) return;
+            if (preloadedSteps.has(stepIdx)) return;
+            preloadedSteps.add(stepIdx);
+
+            const part = PARTS[stepIdx];
+            part.options.forEach((src) => {
+                if (src && !src.startsWith('data:')) {
+                    const img = new Image();
+                    img.decoding = 'async';
+                    img.src = src;
+                }
+            });
+        }
+
+        /**
+         * 画像のパス（src）から対応する文字を取得する
+         */
+        function getCharForOption(src, part) {
+            if (CHAR_MAP[src]) return CHAR_MAP[src];
+            return part.char;
+        }
+
+        /**
+         * 直前と同じにならないランダムなインデックスを返す
+         */
+        function getRandomOptionIndex(length, excludeIndex) {
+            if (length <= 1) return 0;
+            let next;
+            do {
+                next = Math.floor(Math.random() * length);
+            } while (next === excludeIndex);
+            return next;
+        }
+
+        // DOM要素
+        const stepLabel = document.getElementById('current-step-label');
+        const stepCounter = document.getElementById('step-counter');
+        const progressDots = document.getElementById('progress-dots');
+        const faceStage = document.getElementById('face-stage');
+        const stagePlaceholder = document.getElementById('stage-placeholder');
+        const confirmedLayers = document.getElementById('confirmed-layers');
+        const activeLayer = document.getElementById('active-layer');
+        const actionBtn = document.getElementById('action-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const completeHeader = document.getElementById('complete-header');
+        const completedNameBox = document.getElementById('completed-name-box');
+        const completedName = document.getElementById('completed-name');
+        const overlayResetBtn = document.getElementById('overlay-reset-btn');
+        const fileInputsContainer = document.getElementById('file-inputs-container');
+
+        /**
+         * 初期化処理
+         */
+        function init() {
+            preloadStepImages(0);
+            buildProgressDots();
+            buildFileInputs();
+            updateUI();
+
+            actionBtn.addEventListener('click', handleActionClick);
+            resetBtn.addEventListener('click', resetGame);
+            overlayResetBtn.addEventListener('click', resetGame);
+        }
+
+        /**
+         * 紙吹雪の演出を生成
+         */
+        function launchConfetti() {
+            const colors = ['#f59e0b', '#ef4444', '#10b981', '#3b82f6', '#ec4899', '#eab308'];
+            for (let i = 0; i < 65; i++) {
+                const piece = document.createElement('div');
+                piece.className = 'confetti-piece';
+                piece.style.left = `${Math.random() * 100}vw`;
+                piece.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                piece.style.animationDuration = `${2.2 + Math.random() * 2.3}s`;
+                piece.style.animationDelay = `${Math.random() * 0.6}s`;
+                piece.style.transform = `scale(${0.7 + Math.random() * 0.8})`;
+                document.body.appendChild(piece);
+                setTimeout(() => piece.remove(), 5000);
+            }
+        }
+
+        /**
+         * 進行状況のドットを作成
+         */
+        function buildProgressDots() {
+            progressDots.innerHTML = '';
+            PARTS.forEach((_, idx) => {
+                const dot = document.createElement('div');
+                dot.id = `dot-${idx}`;
+                dot.className = 'h-2 flex-1 rounded-full bg-[#e5dcc9] transition-colors duration-300';
+                progressDots.appendChild(dot);
+            });
+        }
+
+        /**
+         * 画像を手動選択して差し替えるためのUIを構築
+         */
+        function buildFileInputs() {
+            fileInputsContainer.innerHTML = '';
+            PARTS.forEach((part, idx) => {
+                const row = document.createElement('div');
+                row.className = 'flex flex-col gap-1 bg-white p-2 rounded border border-[#e5dcc9]';
+
+                const topRow = document.createElement('div');
+                topRow.className = 'flex items-center justify-between gap-2';
+
+                const label = document.createElement('span');
+                label.className = 'font-bold whitespace-nowrap';
+                label.textContent = `${idx + 1}. ${part.name}`;
+
+                const status = document.createElement('span');
+                status.id = `file-status-${idx}`;
+                status.className = 'text-[10px] text-[#9e8c76] font-bold';
+                status.textContent = `初期設定 (${part.options.length}枚)`;
+
+                topRow.appendChild(label);
+                topRow.appendChild(status);
+
+                const input = document.createElement('input');
+                input.type = 'file';
+                input.accept = 'image/*';
+                input.multiple = true;
+                input.className = 'text-[10px] w-full';
+                input.addEventListener('change', (e) => {
+                    const files = Array.from(e.target.files);
+                    if (files.length === 0) return;
+
+                    const readers = files.map((file) => new Promise((resolve) => {
+                        const reader = new FileReader();
+                        reader.onload = (ev) => resolve(ev.target.result);
+                        reader.readAsDataURL(file);
+                    }));
+
+                    Promise.all(readers).then((results) => {
+                        part.options = results;
+                        preloadedSteps.delete(idx);
+                        currentOptionIndex = 0;
+                        status.textContent = `✓ ${results.length}枚 読込済`;
+                        status.className = 'text-[10px] text-green-600 font-bold';
+
+                        const confirmedImg = document.getElementById(`confirmed-img-${idx}`);
+                        if (confirmedImg) {
+                            confirmedImg.src = results[0];
+                        }
+                        if (idx === currentStepIndex && gameState === 'idle') {
+                            stagePlaceholder.style.display = 'none';
+                            renderActivePart(results[0], true);
+                        }
+                    });
+                });
+
+                row.appendChild(topRow);
+                row.appendChild(input);
+                fileInputsContainer.appendChild(row);
+            });
+        }
+
+        /**
+         * 画面UIの更新
+         */
+        function updateUI() {
+            PARTS.forEach((_, idx) => {
+                const dot = document.getElementById(`dot-${idx}`);
+                if (!dot) return;
+                if (idx < currentStepIndex) {
+                    dot.className = 'h-2 flex-1 rounded-full bg-green-500 transition-colors duration-300';
+                } else if (idx === currentStepIndex && gameState !== 'finished') {
+                    dot.className = 'h-2 flex-1 rounded-full bg-red-500 animate-pulse transition-colors duration-300';
+                } else {
+                    dot.className = 'h-2 flex-1 rounded-full bg-[#e5dcc9] transition-colors duration-300';
+                }
+            });
+
+            if (gameState === 'finished') {
+                stepLabel.textContent = '🎉 へのへのもへじ完成！';
+                stepCounter.textContent = `${PARTS.length} / ${PARTS.length}`;
+                actionBtn.classList.add('hidden');
+                resetBtn.classList.add('hidden');
+                faceStage.classList.remove('spinning-glow');
+                faceStage.classList.add('completed-glow');
+                completeHeader.classList.remove('hidden');
+                const nameOrder = [0, 2, 1, 3, 4, 5, 6];
+                completedName.textContent = nameOrder
+                    .map((idx) => selectedChars[idx] ?? '')
+                    .join('');
+                completedNameBox.classList.remove('hidden');
+                overlayResetBtn.classList.remove('hidden');
+                return;
+            }
+
+            actionBtn.classList.remove('hidden');
+            resetBtn.classList.remove('hidden');
+            faceStage.classList.remove('completed-glow');
+            completeHeader.classList.add('hidden');
+            completedNameBox.classList.add('hidden');
+            overlayResetBtn.classList.add('hidden');
+
+            const currentPart = PARTS[currentStepIndex];
+            stepLabel.textContent = `現在のパーツ: ${currentPart.name}`;
+            stepCounter.textContent = `${currentStepIndex + 1} / ${PARTS.length}`;
+
+            if (gameState === 'idle') {
+                actionBtn.textContent = 'スタート';
+                actionBtn.disabled = false;
+                actionBtn.classList.remove('bg-amber-500', 'hover:bg-amber-400');
+                actionBtn.classList.add('bg-red-600', 'hover:bg-red-500');
+                faceStage.classList.remove('spinning-glow');
+            } else if (gameState === 'spinning') {
+                actionBtn.textContent = 'ストップ！';
+                actionBtn.disabled = false;
+                actionBtn.classList.remove('bg-red-600', 'hover:bg-red-500');
+                actionBtn.classList.add('bg-amber-500', 'hover:bg-amber-400');
+                faceStage.classList.add('spinning-glow');
+            } else if (gameState === 'slowing') {
+                actionBtn.textContent = '停止中...';
+                actionBtn.disabled = true;
+                faceStage.classList.add('spinning-glow');
+            }
+        }
+
+        /**
+         * メインボタンのクリック処理
+         */
+        function handleActionClick() {
+            if (gameState === 'idle') {
+                startRoulette();
+            } else if (gameState === 'spinning') {
+                stopRouletteWithDelay();
+            }
+        }
+
+        /**
+         * ルーレット開始
+         */
+        function startRoulette() {
+            clearTimeout(rouletteTimer);
+            rouletteTimer = null;
+            const runToken = ++stopToken;
+
+            gameState = 'spinning';
+            stagePlaceholder.style.display = 'none';
+            activeLayer.innerHTML = '';
+            activePoolIndex = 0;
+            currentOptionIndex = -1; // 毎回ランダムに開始
+            preloadStepImages(currentStepIndex);
+            preloadStepImages(currentStepIndex + 1); // 次のパーツも先回りして準備
+            updateUI();
+
+            const currentPart = PARTS[currentStepIndex];
+            if (!currentPart || !Array.isArray(currentPart.options) || currentPart.options.length === 0) {
+                gameState = 'idle';
+                updateUI();
+                return;
+            }
+            const speed = 95; // 画像が見やすく消えにくい速度に調整（ms）
+
+            const step = () => {
+                if (runToken !== stopToken || gameState !== 'spinning') return;
+
+                // 毎回ランダムな候補を選ぶ（直前と被らないようにする）
+                currentOptionIndex = getRandomOptionIndex(currentPart.options.length, currentOptionIndex);
+                isVisibleFlicker = !isVisibleFlicker;
+
+                renderActivePart(currentPart.options[currentOptionIndex], isVisibleFlicker);
+
+                if (runToken === stopToken && gameState === 'spinning') {
+                    clearTimeout(rouletteTimer);
+                    rouletteTimer = setTimeout(step, speed);
+                }
+            };
+
+            // 最初の1枚を即座に表示し、次フレーム以降をタイマーで回す
+            step();
+        }
+        function renderActivePart(src, isStrong) {
+            const currentPart = PARTS[currentStepIndex];
+            const hasMultiple = currentPart.options.length > 1;
+            const opacityValue = (hasMultiple || isStrong) ? '1' : '0.3';
+
+            let pool = activeLayer.querySelectorAll('img.pool-img');
+            if (pool.length < 2) {
+                activeLayer.innerHTML = '';
+                for (let i = 0; i < 2; i++) {
+                    const el = document.createElement('img');
+                    el.className = 'face-part-img pool-img';
+                    el.style.zIndex = i === 0 ? '1' : '0';
+                    el.style.opacity = '0';
+                    activeLayer.appendChild(el);
+                }
+                pool = activeLayer.querySelectorAll('img.pool-img');
+            }
+
+            const nextPoolIndex = (activePoolIndex + 1) % 2;
+            const nextImg = pool[nextPoolIndex];
+            const prevImg = pool[activePoolIndex];
+
+            // 前の画像に紐づいていた古い onload/onerror が発火しないよう解除
+            prevImg.onload = null;
+            prevImg.onerror = null;
+
+            const showNext = () => {
+                const fallback = activeLayer.querySelector('.fallback-box');
+                if (fallback) fallback.style.display = 'none';
+                nextImg.style.zIndex = '2';
+                nextImg.style.opacity = opacityValue;
+                prevImg.style.zIndex = '1';
+                prevImg.style.opacity = '0';
+                activePoolIndex = nextPoolIndex;
+            };
+
+            nextImg.onerror = () => {
+                nextImg.style.opacity = '0';
+                let fallback = activeLayer.querySelector('.fallback-box');
+                if (!fallback) {
+                    fallback = document.createElement('div');
+                    fallback.className = 'fallback-box w-full h-full flex flex-col items-center justify-center p-2 text-center';
+                    activeLayer.appendChild(fallback);
+                }
+                fallback.style.display = 'flex';
+                fallback.innerHTML = `
+                    <span class="text-6xl font-black text-[#3d352e]">${currentPart.char}</span>
+                    <span class="text-[10px] text-red-500 mt-1 break-all">読込失敗: ${src.startsWith('data:') ? '画像データ' : src}</span>
+                `;
+                activePoolIndex = nextPoolIndex;
+            };
+
+            nextImg.onload = showNext;
+
+            // 同一URLが再設定された場合でも確実に表示状態へ戻す
+            if (nextImg.getAttribute('src') === src && nextImg.complete && nextImg.naturalWidth > 0) {
+                showNext();
+                return;
+            }
+
+            nextImg.src = src;
+            if (nextImg.complete && nextImg.naturalWidth > 0) {
+                showNext();
+            }
+        }
+
+        /**
+         * やや遅くなってから止める処理
+         */
+        function stopRouletteWithDelay() {
+            gameState = 'slowing';
+            clearTimeout(rouletteTimer);
+            rouletteTimer = null;
+            const runToken = ++stopToken;
+            updateUI();
+
+            const currentPart = PARTS[currentStepIndex];
+            const slowdownDelays = [120, 170, 240, 340, 480, 650];
+            let delayIndex = 0;
+
+            const slowStep = () => {
+                if (runToken !== stopToken || gameState !== 'slowing') return;
+
+                currentOptionIndex = getRandomOptionIndex(currentPart.options.length, currentOptionIndex);
+                isVisibleFlicker = !isVisibleFlicker;
+
+                const isLast = delayIndex >= slowdownDelays.length - 1;
+                renderActivePart(currentPart.options[currentOptionIndex], isLast ? true : isVisibleFlicker);
+
+                if (isLast) {
+                    confirmCurrentPart(currentPart.options[currentOptionIndex]);
+                } else {
+                    const nextDelay = slowdownDelays[delayIndex];
+                    delayIndex++;
+                    rouletteTimer = setTimeout(slowStep, nextDelay);
+                }
+            };
+
+            slowStep();
+        }
+
+        /**
+         * パーツを確定してステージに重ねる
+         */
+        function confirmCurrentPart(src) {
+            activeLayer.innerHTML = '';
+
+            const img = document.createElement('img');
+            img.id = `confirmed-img-${currentStepIndex}`;
+            img.src = src;
+            img.className = 'face-part-img confirmed pop-in';
+            img.alt = PARTS[currentStepIndex].name;
+
+            confirmedLayers.appendChild(img);
+
+            selectedChars.push(getCharForOption(src, PARTS[currentStepIndex]));
+
+            currentStepIndex++;
+
+            if (currentStepIndex >= PARTS.length) {
+                gameState = 'finished';
+                launchConfetti();
+            } else {
+                gameState = 'idle';
+                preloadStepImages(currentStepIndex);
+                preloadStepImages(currentStepIndex + 1);
+            }
+
+            updateUI();
+        }
+
+        /**
+         * ゲームを最初からやり直す
+         */
+        function resetGame() {
+            stopToken++;
+            clearTimeout(rouletteTimer);
+            rouletteTimer = null;
+            currentStepIndex = 0;
+            gameState = 'idle';
+            currentOptionIndex = 0;
+            activePoolIndex = 0;
+            selectedChars = [];
+            confirmedLayers.innerHTML = '';
+            activeLayer.innerHTML = '';
+            stagePlaceholder.style.display = 'block';
+            document.querySelectorAll('.confetti-piece').forEach(el => el.remove());
+            preloadStepImages(0);
+            updateUI();
+        }
+// ... existing code ... -->
